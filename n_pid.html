@@ -1,0 +1,51 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PID 收敛仿真</title><style>body{margin:auto;background:#f5f8fa;color:#16324b;font:16px system-ui}header{display:flex;justify-content:center;gap:20px;flex-wrap:wrap;background:white;padding:16px}label{display:grid;gap:6px}button{border:0;background:#116967;color:white;border-radius:7px;padding:12px;font:inherit}main{overflow:auto}svg{display:block;width:100%;max-width:1180px;min-width:780px;margin:auto}details{max-width:1050px;margin:auto;padding:18px;line-height:1.8}</style><header><label><span>初值　<output></output></span><input type="range" min="0.1" max="4" step="0.01" value="2"></label><label><span>目标　<output></output></span><input type="range" min="0.1" max="4" step="0.01" value="1"></label><label><span>Kp 比例　<output></output></span><input type="range" min="0" max="8" step="0.01" value="2"></label><label><span>Ki 积分　<output></output></span><input type="range" min="0" max="2" step="0.01" value="0.26"></label><label><span>Kd 微分　<output></output></span><input type="range" min="0" max="6" step="0.01" value="0.5"></label><button>重置</button><button>导出 SVG</button></header><main></main><details open><summary>离散 PID 模型</summary>误差 e(k) = 目标 − n(k)，步长为 1，初始积分为 0，初始微分为 0。<br>u(k) = 限幅[0,6] { n(0) + Kp e(k) + Ki [I(k) + e(k)] + Kd [e(k) − e(k−1)] }<br>n(k+1) = 0.85 n(k) + 0.15 u(k)。若误差推动输入继续超出限幅，本步不更新积分。<br>这些参数只用于演示。真实对局需要可控变量及其对胜率比的响应模型。</details><script>
+function sim([n,r,kp,ki,kd]){
+ const a=[n],base=n
+ let sum=0,last=r-n
+ for(let k=0;k<100;k++){
+ const e=r-n,raw=base+kp*e+ki*(sum+e)+kd*(e-last)
+ if(raw>=0&&raw<=6||raw<0&&e>0||raw>6&&e<0)sum+=e
+ last=e
+ n=.85*n+.15*Math.max(0,Math.min(6,raw))
+ a.push(n)}
+ return a
+}
+function plot(params){
+ const [n,r,kp,ki,kd]=params,a=sim(params),max=Math.ceil(Math.max(...a,r*1.1)*2+.15)/2
+ const X=k=>100+k*10,Y=v=>580-405*v/max,ink='#16324b',teal='#007e79',rust='#b74c22'
+ let s='<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="800" viewBox="0 0 1180 800" font-family="Arial,Microsoft YaHei,sans-serif"><title>客主胜率比 PID 收敛仿真</title><rect width="1180" height="800" fill="#f5f8fa"/>'
+ function t(x,y,v,n=17,c=ink,b=400,anchor='start'){s+='<text x="'+x+'" y="'+y+'" font-size="'+n+'" fill="'+c+'" font-weight="'+b+'" text-anchor="'+anchor+'">'+v+'</text>'}
+ function line(x,y,u,v,c,w=1,d='none'){s+='<path d="M'+x+' '+y+'L'+u+' '+v+'" fill="none" stroke="'+c+'" stroke-width="'+w+'" stroke-dasharray="'+d+'"/>'}
+ t(50,53,'客主胜率比 n  /  PID 收敛仿真',30,ink,700)
+ t(50,93,'初值 '+n+'     ·     目标 '+r+'     ·     Kp = '+kp+'     Ki = '+ki+'     Kd = '+kd,19)
+ t(787,48,'第 100 步',16);t(787,88,a[100].toFixed(4),28,teal,700)
+ let j=100
+ while(j>=0&&Math.abs(a[j]-r)<=.02*r)j--
+ t(964,48,'进入 ±2% 带',16);t(964,88,j===100?'未达标':'第 '+(j+1)+' 步',26,ink,700)
+ s+='<rect x="100" y="175" width="1000" height="405" fill="white"/>'
+ t(50,148,'n = P客 / P主',18)
+ t(515,148,'●  PID 响应',17,teal);t(665,148,'┄  目标值',17,rust);t(805,148,'■  ±2% 带',17,'#438773');t(948,148,'┄  无控制',17,'#637687')
+ for(let i=0;i<=10;i++){
+ line(X(i*10),175,X(i*10),580,'#dde5eb')
+ t(X(i*10),607,i*10,16,ink,400,'middle')
+ if(i%2===0){let v=i*max/10;line(100,Y(v),1100,Y(v),'#dde5eb');t(86,Y(v)+6,+v.toFixed(2),16,ink,400,'end')}}
+ s+='<rect x="100" y="'+Y(1.02*r)+'" width="1000" height="'+(405*.04*r/max)+'" fill="#ade4d1"/>'
+ line(100,175,100,580,ink,2);line(100,580,1100,580,ink,2)
+ line(100,Y(n),1100,Y(n),'#637687',2,'4 6')
+ line(100,Y(r),1100,Y(r),rust,2,'10 6')
+ if(j<100)line(X(j+1),175,X(j+1),580,teal,1.5,'4 6')
+ s+='<polyline fill="none" stroke="'+teal+'" stroke-width="3" points="'+a.map((v,i)=>X(i)+','+Y(v)).join(' ')+'"/>'
+ a.forEach((v,i)=>{s+='<circle cx="'+X(i)+'" cy="'+Y(v)+'" r="'+(i===j+1?6:i%5===0?3:1.7)+'" fill="'+teal+'"><title>k = '+i+'，n = '+v.toFixed(5)+'</title></circle>'})
+ t(600,640,'迭代步数 k',18,ink,400,'middle')
+ t(55,687,'第 100 步对应的胜率      主方 '+(100/(1+a[100])).toFixed(2)+'%      客方 '+(100*a[100]/(1+a[100])).toFixed(2)+'%',20,ink,600)
+ t(55,730,'假设系统可调，下一步保留当前值的 85%，控制输入占 15%。输入限于 [0, 6]，饱和时限制积分累积。')
+ t(55,764,'达标步数按进入误差带且保持至第 100 步计算。曲线来自模型仿真，不能预测真实比赛的胜率变化。')
+ return s+'</svg>'
+}
+const inputs=[...document.querySelectorAll('input')],buttons=document.querySelectorAll('button')
+let svg
+function draw(){const p=inputs.map(e=>e.valueAsNumber);document.querySelectorAll('output').forEach((e,i)=>e.value=p[i]);document.querySelector('main').innerHTML=svg=plot(p)}
+inputs.forEach(e=>e.oninput=draw)
+buttons[0].onclick=()=>{inputs.forEach(e=>e.value=e.defaultValue);draw()}
+buttons[1].onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));a.download='n_pid.svg';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+draw()</script></html>

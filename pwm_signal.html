@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>周期信号与 PWM</title>
+<style>
+body{margin:auto;max-width:1080px;font:16px system-ui;color:#19374d;background:#f2f6f7;padding:2vw}h1{font-size:26px}
+section,header{display:flex;flex-wrap:wrap;align-items:center;gap:18px;background:white;padding:16px;border-radius:12px}
+section{margin:12px 0;font-size:19px;color:#00756b;font-variant-numeric:tabular-nums}
+button,select{padding:9px;font:inherit;border:1px solid #a7b9c1;border-radius:7px}button{background:#155860;color:white}
+input{accent-color:#08766a;vertical-align:middle}main{overflow:auto}svg{display:block;width:100%;min-width:720px;background:white}p{line-height:1.75}
+</style>
+<h1>胜率比 n 与脉宽调制</h1>
+<header><button id="play">暂停</button><button id="reset">重播</button>
+<select id="mode" aria-label="信号源"><option value="pid">PID 收敛</option><option value="fixed">手动设置</option><option value="wave">周期变化</option></select>
+<label>手动 n <input id="ratio" type="range" min="0" max="4" step=".01" value="1"><output id="val">1</output></label>
+<label>时间 <input id="time" type="range" min="0" max="40" step=".01" value="0"></label></header>
+<section id="data"></section><main><svg id="chart" viewBox="0 0 1000 525" role="img" aria-label="上图为胜率比，下图为每周期采样的 PWM 方波"></svg></main>
+<p>每个周期开始时读取 n，高电平占比 D = n/(1+n)，低电平占比为 1−D。橙线标出当前时刻。上图以折线连接离散样本。时间单位为载波周期，播放速度为每秒两个周期。</p>
+<p>PID 模式沿用论文参数，展示前 40 步。PWM 仅编码客方胜率，不产生随机赛果，也不反馈到 PID 控制器。</p>
+<script>
+const el=id=>document.getElementById(id),mode=el('mode'),ratio=el('ratio'),time=el('time')
+const series=[2]
+let I=0,last=-1
+for(let i=0;i<40;i++){
+ const e=1-series[i],raw=2+2*e+.26*(I+e)+.5*(e-last),u=Math.min(6,Math.max(0,raw))
+ if((raw-u)*e<=0)I+=e
+ last=e
+ series.push(.85*series[i]+.15*u)
+}
+const x=k=>75+22*k,signal=k=>mode.value==='pid'?series[k]:mode.value==='fixed'?+ratio.value:1.15+.95*Math.sin(k*Math.PI/10)
+let t=0,running=!matchMedia('(prefers-reduced-motion: reduce)').matches,stamp=performance.now()
+function draw(){
+ let s='',a='',b='',top=mode.value==='fixed'&&+ratio.value>2.5?4:2.5
+ const y=n=>240-185*n/top
+ function line(x,y,X,Y,c='#dbe6eb'){s+='<path d="M'+x+' '+y+'L'+X+' '+Y+'" stroke="'+c+'"/>'}
+ function text(x,y,v){s+='<text x="'+x+'" y="'+y+'" fill="#15354b" font-size="16">'+v+'</text>'}
+ text(20,30,'胜率比 n');text(20,310,'PWM 电平');text(825,506,'时间（周期）')
+ for(let i=0;i<=40;i+=5){line(x(i),55,x(i),460);text(x(i)-6,485,i)}
+ for(let i=0;i<=top;i+=.5){line(75,y(i),955,y(i),i===1?'#84bca8':'#dae3e8');text(35,y(i)+5,i)}
+ for(let v of [0,1]){line(75,460-v*120,955,460-v*120);text(40,465-v*120,v)}
+ for(let h of [240,460]){line(75,h,955,h,'#17334b');line(75,h,75,h===240?55:340,'#17334b')}
+ for(let i=0;i<=40;i++){
+ const n=signal(i),D=n/(1+n)
+ a+=(i?' L':'M')+x(i)+' '+y(n)
+ if(i<40)b+='M'+x(i)+' 460'+(D?'V340H'+x(i+D)+'V460':'')+'H'+x(i+1)
+ }
+ s+='<path d="'+a+'" fill="none" stroke="#00796e" stroke-width="3"/><path d="'+b+'" fill="none" stroke="#325bb0" stroke-width="2"/>'
+ el('chart').innerHTML=s+'<path id="cursor" d="M0 45V460" stroke="#cd5022" stroke-width="2"/>'
+ update()
+}
+function update(){
+ const i=Math.min(39,Math.floor(t)),n=signal(i),D=n/(1+n)
+ el('cursor').setAttribute('transform','translate('+x(t)+' 0)')
+ el('data').textContent='周期 '+i+'　 n = '+n.toFixed(4)+'　 客方 D = '+(100*D).toFixed(2)+'%　 主方 '+(100*(1-D)).toFixed(2)+'%　 电平 '+(t-i<D?1:0)
+ el('play').textContent=running?'暂停':'播放';time.value=t
+}
+el('play').onclick=()=>{running=!running;update()}
+el('reset').onclick=()=>{t=0;running=true;update()}
+time.oninput=()=>{running=false;t=Math.min(+time.value,39.9999);update()}
+mode.onchange=draw
+ratio.oninput=()=>{mode.value='fixed';el('val').value=ratio.value;draw()}
+function frame(now){if(running){t=(t+Math.min(100,now-stamp)/500)%40;update()}stamp=now;requestAnimationFrame(frame)}
+draw();requestAnimationFrame(frame)
+</script></html>

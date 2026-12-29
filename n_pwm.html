@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>累计比赛场数与胜率比</title>
+<style>
+body{margin:auto;max-width:1060px;padding:2vw;background:#eff5f6;color:#17354b;font:16px/1.6 system-ui}
+h1{font-size:clamp(22px,3vw,30px);margin:8px 0}
+header,section{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:16px;background:white;border-radius:12px}
+button,select{font:inherit;padding:6px 12px;border:1px solid #aac1ce;border-radius:7px}
+button{background:#115c62;color:white;cursor:pointer}
+input{vertical-align:middle;accent-color:#00796e}
+section{margin:12px 0;color:#006c60;font-size:18px;font-variant-numeric:tabular-nums}
+main{overflow:auto;border-radius:12px}svg{display:block;min-width:700px;width:100%;background:white}
+</style>
+<h1>客主胜率比随样本数量的变化</h1>
+<header>
+ <button id="play">播放</button><button id="reset">重播</button>
+ <label>总场数 <select id="size"><option>100</option><option selected>1000</option><option>10000</option></select></label>
+ <label>模拟客胜率 <input id="prob" type="range" min="0" max="100" value="50"> <output id="percent"></output></label>
+ <button id="example">论文示例</button>
+ <label>样本数 N <input id="count" type="range" min="1" max="1000" value="1"></label>
+</header>
+<section id="data"></section>
+<main><svg id="chart" viewBox="0 0 1000 540" role="img" aria-label="按累计比赛场数显示客主胜率比与最近二十场的脉宽调制"></svg></main>
+<p>每场三局两胜记一个样本，平局重出。青线为累计客胜场数 A 除以主胜场数 H，橙色虚线为理论比值。主方尚未获胜时，估计值留空。</p>
+<p>下图每格标出场次 N，蓝线处于高电平的宽度占比为 A/N。拖动样本数可暂停查看。模拟使用固定种子，重播会复现同一组赛果。</p>
+<script>
+const el=id=>document.getElementById(id)
+const size=el('size'),prob=el('prob'),count=el('count')
+const q=37/71,example=q*q*(3-2*q)
+let p=example,total,away,limit,N,running=false,start,origin
+function simulate(){
+  total=Number(size.value)
+  count.max=total
+  away=[0]
+  limit=p===1?1:Math.max(1,p/(1-p))
+  let seed=20261229
+  for(let i=1;i<=total;i++){
+    seed=(Math.imul(1664525,seed)+1013904223)>>>0
+    const a=away[i-1]+Number(seed/4294967296<p)
+    away.push(a)
+    if(a<i)limit=Math.max(limit,a/(i-a))
+  }
+  limit=Math.ceil(limit*2.2)/2
+  prob.value=100*p
+  el('percent').value=(100*p).toFixed(2)+'%'
+}
+function draw(){
+  const A=away[N],H=N-A
+  const ratio=H?(A/H).toFixed(4):'无有限值'
+  const duty=(100*A/N).toFixed(2)+'%'
+  const ref=p===1?'无有限值':(p/(1-p)).toFixed(4)
+  count.value=N
+  el('play').textContent=running?'暂停':'播放'
+  el('data').textContent=`N = ${N}　客胜 ${A}　主胜 ${H}　估计比值 ${ratio}　占空比 ${duty}`
+  const x=i=>80+880*(i-1)/(total-1),y=v=>245-180*v/limit
+  let svg='<rect width="1000" height="540" fill="white"/>'
+  function text(X,Y,label,anchor='start',color='#17354b'){
+    svg+=`<text x="${X}" y="${Y}" text-anchor="${anchor}" fill="${color}" font-size="17">${label}</text>`
+  }
+  function path(d,color,width=1,dash='none'){
+    svg+=`<path d="${d}" stroke="${color}" stroke-width="${width}" fill="none" stroke-dasharray="${dash}"/>`
+  }
+  text(80,34,`累计客主胜率比    A/H = ${ratio}`,'start','#00796e')
+  text(960,34,`理论 n = ${ref}`,'end','#b54b17')
+  for(let j=0;j<=4;j++){
+    const v=j*limit/4,i=j?j*total/4:1
+    path(`M80 ${y(v)}H960 M${x(i)} 65V245`,'#dbe6eb')
+    text(68,y(v)+5,+v.toFixed(3),'end')
+    text(x(i),269,i,'middle')
+  }
+  path('M80 65V245H960','#17354b')
+  text(520,297,'累计样本数量 N（场）','middle')
+  if(p<1)path(`M80 ${y(p/(1-p))}H960`,'#c4511c',2,'7 5')
+  let curve=''
+  for(let i=1;i<=N;i++){
+    const h=i-away[i]
+    if(h)curve+=(curve?'L':'M')+x(i).toFixed(2)+' '+y(away[i]/h).toFixed(2)
+  }
+  if(curve)path(curve,'#00796e',2)
+  path(`M${x(N)} 65V245`,'#00796e',1,'3 4')
+  if(H)svg+=`<circle cx="${x(N)}" cy="${y(A/H)}" r="4" fill="#00796e"/>`
+  else text(520,152,'主胜场数为零，暂无法计算有限比值','middle')
+  const first=Math.max(1,N-19),w=44
+  text(80,340,`PWM 电平    第 ${first} 至 ${N} 场`,'start','#325bb0')
+  text(960,340,`当前占空比 A/N = ${duty}`,'end','#325bb0')
+  for(const v of [0,1]){
+    path(`M80 ${460-90*v}H960`,'#dbe6eb')
+    text(65,466-90*v,v,'end')
+  }
+  let wave=''
+  for(let i=first;i<=N;i++){
+    const left=80+w*(i-first),d=away[i]/i
+    path(`M${left} 365V465`,'#dbe6eb')
+    text(left+w/2,486,i,'middle')
+    wave+=wave?`V${d?370:460}`:`M80 ${d?370:460}`
+    if(d>0&&d<1)wave+=`H${left+w*d}V460`
+    wave+=`H${left+w}`
+  }
+  path(wave,'#325bb0',2.5)
+  text(520,520,'累计样本数量 N（每格一场）','middle')
+  el('chart').innerHTML=svg
+}
+function seek(value,play){
+  N=origin=value
+  running=play
+  start=performance.now()
+  draw()
+}
+function frame(now){
+  if(running){
+    const next=Math.min(total,origin+Math.floor(Math.max(0,now-start)*total/30000))
+    if(next!==N){N=next;running=N<total;draw()}
+  }
+  requestAnimationFrame(frame)
+}
+el('play').onclick=()=>seek(N===total?1:N,!running)
+el('reset').onclick=()=>seek(1,true)
+count.oninput=()=>seek(Number(count.value),false)
+size.onchange=()=>{simulate();seek(running?1:total,running)}
+prob.step='any'
+prob.oninput=()=>{p=Number(prob.value)/100;simulate();draw()}
+el('example').onclick=()=>{p=example;simulate();draw()}
+simulate()
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+seek(reduced?total:1,!reduced)
+requestAnimationFrame(frame)
+</script></html>
